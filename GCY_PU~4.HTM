@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GCY — Pump Curves Ver4 (Design vs Cal Compare)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{--blue:#1a5fa8;--teal:#0e7c7b;--red:#c0392b;--green:#1e8449;--orange:#d68910;--ink:#1c2833;--mut:#7f8c8d;--bg:#f4f6f8;--card:#ffffff;--line:#dde3e8;}
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Segoe UI',Tahoma,sans-serif;background:var(--bg);color:var(--ink);padding:10px 14px;}
+  .wrap{max-width:1100px;margin:0 auto;}
+  h1{font-size:17px;margin-bottom:1px;display:inline-block;margin-right:14px;}
+  .sub{color:var(--mut);font-size:12px;margin-bottom:8px;display:inline-block;}
+  .tabs{display:flex;gap:8px;margin-bottom:8px;}
+  .tab{padding:6px 16px;border:1px solid var(--line);border-radius:8px;background:var(--card);cursor:pointer;font-size:13px;font-weight:600;color:var(--mut);}
+  .tab.active{background:var(--blue);color:#fff;border-color:var(--blue);}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:9px;}
+  .meta{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;}
+  .charts{display:grid;grid-template-columns:1fr;gap:10px;}
+  .meta b{color:var(--blue);}
+  .controls{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;font-size:13px;margin-bottom:6px;}
+  .controls label{font-weight:600;}
+  .controls input[type=range]{vertical-align:middle;width:140px;}
+  .controls input[type=number]{width:76px;padding:3px 6px;border:1px solid var(--line);border-radius:5px;}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;}
+  .seg button{border:none;background:#fff;padding:5px 14px;cursor:pointer;font-size:13px;}
+  .seg button.on{background:var(--blue);color:#fff;}
+  .seg button.ong{background:var(--green);color:#fff;}
+  .flowbox{background:#fff8ec;border:1px solid #f0dcb4;border-radius:8px;padding:7px 11px;display:inline-flex;gap:12px;align-items:center;}
+  .ctrlbox{border:1px solid var(--line);border-radius:8px;padding:5px 9px;font-size:12.5px;}
+  .cbD{background:#fdf3e7;border-color:#eed9b8;}
+  .cbC{background:#ebf5ee;border-color:#c9e2d0;}
+  .ctrlbox input[type=number]{width:66px;}
+  .op{font-size:12.5px;padding:7px 11px;background:#eef4fa;border:1px solid #cfe0f0;border-radius:8px;margin-top:7px;line-height:1.7;}
+  .op b{font-size:13.5px;}
+  .op .cfg{display:inline-block;font-weight:700;}
+  .c1cfg{color:var(--blue);} .c2cfg{color:var(--teal);}
+  .warn{color:var(--red);font-weight:600;}
+  .grn{color:var(--green);font-weight:600;}
+  .orn{color:var(--orange);font-weight:600;}
+  .dlt{background:#f3eefa;border:1px solid #ddd0ee;border-radius:6px;padding:2px 8px;display:inline-block;margin-top:2px;}
+  .chartbox{position:relative;height:410px;}
+  .chartbox2{position:relative;height:290px;}
+  .note{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.5;}
+  details summary{cursor:pointer;font-size:12px;color:var(--mut);font-weight:600;}
+  .dis{opacity:.45;pointer-events:none;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div><h1>Pump Performance Curves — โครงการ GCY <span style="color:var(--orange)">Ver4 · Design vs Cal</span></h1><span class="sub">Grundfos LS split-case, 50 Hz · จำลองจาก datasheet 22/09/2025</span></div>
+
+  <div class="tabs">
+    <button class="tab active" id="tab-chp" onclick="setPump('chp')">CHP-1-2 (Chilled Water)</button>
+    <button class="tab" id="tab-cdp" onclick="setPump('cdp')">CDP-1-2 (Condenser Water)</button>
+  </div>
+
+  <div class="card"><div class="meta" id="meta"></div></div>
+
+  <div class="card">
+    <div class="controls">
+      <span><label>จำนวนปั๊ม: </label>
+        <span class="seg"><button id="n1" onclick="setN(1)">1 ตัว</button><button id="n2" class="on" onclick="setN(2)">2 ตัว (parallel)</button><button id="nb" onclick="setN('both')">เทียบ 1 + 2 ตัว</button></span>
+      </span>
+      <span class="flowbox">
+        <label><input type="checkbox" id="solveOn" checked onchange="refresh()"> คำนวณรอบจาก Flow</label>
+        <span>Flow รวม
+        <input type="range" id="qflowS" min="0" max="2300" step="10" value="1680" style="width:170px;vertical-align:middle" oninput="syncFlowFromSlider(this.value)">
+        <input type="number" id="qflow" value="1680" min="0" step="10" oninput="syncFlowFromNumber(this.value)"> USGPM</span>
+      </span>
+      <span id="speedwrap"><label>ความเร็วรอบ: </label>
+        <input type="range" id="speed" min="50" max="100" value="100" oninput="refresh()">
+        <b id="speedv">100</b>% (<span id="hzv">50.0</span> Hz)
+      </span>
+    </div>
+    <div class="controls">
+      <span><label><input type="checkbox" id="sysOn" checked onchange="refresh()"> Control Curves</label></span>
+      <span class="ctrlbox cbD"><b style="color:var(--orange)">Design:</b>
+        Head Const <input type="number" id="hstatD" value="30.15" min="0" step="0.5" oninput="refresh()"> ft ·
+        Flow <input type="number" id="qdesD" value="1680" min="100" step="10" oninput="refresh()"> USGPM ·
+        H <input type="number" id="hdesD" value="120" min="1" step="0.5" oninput="refresh()"> ft ·
+        R = <b id="rval">–</b>
+      </span>
+      <span class="ctrlbox cbC"><b style="color:var(--green)">Cal:</b>
+        Head Const <input type="number" id="hstatC" value="30.15" min="0" step="0.5" oninput="refresh()"> ft ·
+        Flow <input type="number" id="qdesC" value="1680" min="100" step="10" oninput="refresh()"> USGPM ·
+        H <input type="number" id="hdesC" value="104.35" min="1" step="0.5" oninput="refresh()"> ft ·
+        R = <b id="rcal">–</b>
+      </span>
+      <span><label>คำนวณกับ: </label>
+        <span class="seg"><button id="selD" onclick="setCtrl('design')">Design</button><button id="selC" onclick="setCtrl('cal')">Cal</button><button id="selB" class="on" onclick="setCtrl('both')">เทียบ Design + Cal</button></span>
+      </span>
+    </div>
+    <div class="op" id="op"></div>
+  </div>
+
+  <div class="charts">
+    <div class="card"><div class="chartbox"><canvas id="c1"></canvas></div></div>
+    <div class="card"><div class="chartbox2"><canvas id="c2"></canvas></div></div>
+  </div>
+
+  <details><summary>หมายเหตุ / วิธีคำนวณ</summary>
+  <div class="note">
+    • <b>Design (ส้ม)</b> และ <b>Cal (เขียว)</b> มีพารามิเตอร์แยกกันคนละชุด: H = Head Const + R·Q², R = (H − Head Const)/Flow² — default ตามตาราง: CHP Design R=3.18E-05 / Cal R=2.63E-05 · CDP Design R=8.66E-06 / Cal R=6.59E-06<br>
+    • <b>โหมดเทียบ Design + Cal:</b> คำนวณจุดทำงาน/VSD Hz บนทั้งสองเส้นพร้อมกัน แสดงส่วนต่าง Hz และ P1 (จุดทำงานสีส้ม = Design, สีเขียว = Cal)<br>
+    • <b>คำนวณรอบจาก Flow:</b> ใส่ Flow รวม → หา Hz ที่ pump curve ตัด control curve ณ flow นั้น (affinity laws) · จำกัด 50 Hz — เกินเมื่อไหร่ cap ที่ 50 Hz แสดง flow จริงที่ได้ · Flow ตั้งได้ไม่เกินจุดตัดที่ 50 Hz<br>
+    • curve digitize จาก datasheet — duty point ตรง datasheet, จุดอื่นเป็นค่าประมาณ · P1 ประมาณจากสัดส่วน P1/P2 ที่ duty (motor + freq. converter) · ไม่รวม loss ของ fittings/valves
+  </div>
+  </details>
+</div>
+
+<script>
+const DATA = {
+"chp": {"name":"CHP-1-2","model":"Grundfos LS 125-100-375A","impeller":333,"rpm":1475,"motor":30,"minFlow":223,
+ "ctrl":{"hconst":30.15,"qd":1680,"hd":120,"hcal":104.35,"note":"Evap PD 10.07 + DPT 20.08"},"p1ratio":0.9025,
+ "duty":{"q":840,"h":120.1,"eta":81.2,"p2":23.38,"npsh":14.18},"bep":890,
+ "q":[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000,1025,1050,1075,1100,1125,1150],
+ "h":[136.5,136.72,136.95,137.15,137.3,137.41,137.5,137.57,137.6,137.54,137.37,137.15,136.9,136.6,136.22,135.77,135.3,134.78,134.2,133.57,132.9,132.19,131.43,130.63,129.8,128.95,128.07,127.15,126.2,125.21,124.18,123.11,122.0,120.85,119.56,118.1,116.5,114.79,112.97,111.04,109.0,106.86,104.6,102.16,99.5,96.36,93.0],
+ "eta":[0,4.5,9.1,13.6,18,22.2,26.3,30.2,34,37.7,41.3,44.7,48,51.2,54.4,57.4,60,62.3,64.4,66.3,68,69.6,71,72.3,73.5,74.6,75.7,76.6,77.5,78.3,78.9,79.6,80.2,80.9,81.3,81.5,81.5,81.4,81.1,80.8,80.5,80,79.3,78.4,77.5,76.3,75],
+ "p2":[9.7,10.1,10.51,10.91,11.32,11.72,12.13,12.53,12.94,13.34,13.75,14.15,14.55,14.96,15.36,15.77,16.17,16.58,16.99,17.4,17.81,18.22,18.63,19.05,19.46,19.87,20.28,20.69,21.1,21.51,21.92,22.33,22.74,23.14,23.54,23.94,24.35,24.75,25.15,25.53,25.9,26.25,26.59,26.92,27.25,27.57,27.9],
+ "npsh":[6,6.07,6.14,6.21,6.28,6.35,6.43,6.51,6.6,6.7,6.81,6.92,7.05,7.18,7.31,7.46,7.6,7.74,7.89,8.04,8.2,8.37,8.56,8.77,9,9.29,9.64,10.05,10.5,11.04,11.68,12.38,13.1,13.79,14.42,14.97,15.6,16.43,17.42,18.47,19.5,20.47,21.43,22.43,23.5,24.72,26]},
+"cdp": {"name":"CDP-1-2","model":"Grundfos LS 150-125-305E","impeller":269,"rpm":1470,"motor":22,"minFlow":515,
+ "ctrl":{"hconst":31.8,"qd":2100,"hd":70,"hcal":60.87,"note":"Condenser PD 20 + CT high 11.8"},"p1ratio":0.8954,
+ "duty":{"q":1050,"h":70.29,"eta":82.7,"p2":16.75,"npsh":13.41},"bep":1010,
+ "q":[0,25,50,75,100,125,150,175,200,225,250,275,300,325,350,375,400,425,450,475,500,525,550,575,600,625,650,675,700,725,750,775,800,825,850,875,900,925,950,975,1000,1025,1050,1075,1100,1125,1150,1175,1200,1225,1250,1275,1300,1325,1350],
+ "h":[85.5,85.66,85.85,86.04,86.2,86.32,86.36,86.34,86.27,86.18,86.06,85.93,85.8,85.64,85.45,85.23,85.0,84.77,84.53,84.28,84.01,83.74,83.44,83.13,82.8,82.45,82.08,81.68,81.25,80.8,80.3,79.77,79.2,78.53,77.75,76.89,76.0,75.05,74.01,72.97,72.0,71.15,70.29,69.31,68.26,67.15,65.98,64.77,63.5,62.15,60.69,59.16,57.59,56.03,54.5],
+ "eta":[0,3.8,7.7,11.5,15.4,19.2,23,26.6,30,33.3,36.6,39.9,43,46,48.9,51.6,54,56.3,58.4,60.4,62.4,64.2,65.9,67.5,69,70.4,71.8,73.2,74.4,75.6,76.7,77.6,78.5,79.2,79.9,80.5,81,81.5,82.1,82.5,82.8,82.8,82.7,82.5,82.3,81.9,81.5,81,80.5,79.9,79.2,78.4,77.6,76.8,76],
+ "p2":[6.9,7.13,7.37,7.6,7.83,8.07,8.3,8.53,8.77,9.0,9.23,9.47,9.7,9.93,10.17,10.4,10.63,10.87,11.1,11.33,11.57,11.8,12.03,12.27,12.5,12.73,12.97,13.2,13.43,13.66,13.89,14.13,14.36,14.59,14.83,15.06,15.3,15.55,15.8,16.06,16.31,16.54,16.75,16.94,17.11,17.28,17.43,17.57,17.7,17.81,17.91,18.0,18.08,18.17,18.26],
+ "npsh":[10.6,10.62,10.64,10.65,10.67,10.69,10.7,10.72,10.74,10.75,10.77,10.79,10.81,10.83,10.85,10.87,10.9,10.93,10.96,10.99,11.02,11.06,11.1,11.15,11.2,11.26,11.33,11.41,11.49,11.59,11.69,11.79,11.9,12.01,12.12,12.24,12.37,12.5,12.65,12.81,12.99,13.19,13.41,13.7,14.07,14.51,15,15.5,16,16.51,17.07,17.64,18.23,18.82,19.4]}
+};
+
+let cur = 'chp', nPumps = 2, ctrlSel = 'both', chart1 = null, chart2 = null;
+const COLORS = {1:'#1a5fa8', 2:'#0e7c7b'};
+const DUTYCOLORS = {1:'#c0392b', 2:'#8e44ad'};
+
+const interp = (x, xs, ys) => {
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[xs.length-1]) return ys[ys.length-1];
+  let i = 1; while (xs[i] < x) i++;
+  const t = (x - xs[i-1]) / (xs[i] - xs[i-1]);
+  return ys[i-1] + t * (ys[i] - ys[i-1]);
+};
+
+function syncFlowFromSlider(v){ document.getElementById('qflow').value = v; refresh(); }
+function syncFlowFromNumber(v){ document.getElementById('qflowS').value = v; refresh(); }
+
+function setPump(p){ cur = p;
+  document.getElementById('tab-chp').classList.toggle('active', p==='chp');
+  document.getElementById('tab-cdp').classList.toggle('active', p==='cdp');
+  const c = DATA[p].ctrl;
+  document.getElementById('hstatD').value = c.hconst;
+  document.getElementById('qdesD').value = c.qd;
+  document.getElementById('hdesD').value = c.hd;
+  document.getElementById('hstatC').value = c.hconst;
+  document.getElementById('qdesC').value = c.qd;
+  document.getElementById('hdesC').value = c.hcal;
+  document.getElementById('qflow').value = c.qd;
+  const sl = document.getElementById('qflowS');
+  sl.max = DATA[p].q[DATA[p].q.length-1] * 2;
+  sl.value = c.qd;
+  refresh();
+}
+function setN(n){ nPumps = n;
+  document.getElementById('n1').classList.toggle('on', n===1);
+  document.getElementById('n2').classList.toggle('on', n===2);
+  document.getElementById('nb').classList.toggle('on', n==='both');
+  refresh();
+}
+function setCtrl(v){ ctrlSel = v;
+  document.getElementById('selD').classList.toggle('on', v==='design');
+  document.getElementById('selC').classList.toggle('ong', v==='cal');
+  document.getElementById('selB').classList.toggle('on', v==='both');
+  refresh();
+}
+
+function solveSpeed(d, n, Qt, hreq){
+  const qmaxb = d.q[d.q.length-1];
+  const g = s => interp(Qt/(n*s), d.q, d.h) * s * s - hreq;
+  let a = 0.35, b = 1.5;
+  if (g(b) < 0) return {ok:false, reason:'flow/head สูงเกินความสามารถปั๊ม'};
+  if (g(a) > 0) return {ok:false, reason:'ต่ำกว่าช่วงคำนวณ'};
+  for (let i = 0; i < 60; i++){ const m = (a+b)/2; if (g(m) < 0) a = m; else b = m; }
+  const s = (a+b)/2;
+  const qbase = Qt/(n*s);
+  return {ok:true, s, qbase, beyond: qbase > qmaxb};
+}
+
+function refresh(){
+  const d = DATA[cur];
+  const solveOn = document.getElementById('solveOn').checked;
+  const sliderS = document.getElementById('speed').value / 100;
+  document.getElementById('speedv').textContent = Math.round(sliderS*100);
+  document.getElementById('hzv').textContent = (sliderS*50).toFixed(1);
+  document.getElementById('speedwrap').className = solveOn ? 'dis' : '';
+  const hstatD = Math.max(0, +document.getElementById('hstatD').value || 0);
+  const qdD = Math.max(100, +document.getElementById('qdesD').value || 100);
+  const hdD = Math.max(1, +document.getElementById('hdesD').value || 1);
+  const hstatC = Math.max(0, +document.getElementById('hstatC').value || 0);
+  const qdC = Math.max(100, +document.getElementById('qdesC').value || 100);
+  const hdC = Math.max(1, +document.getElementById('hdesC').value || 1);
+  let Qt = Math.max(0, +document.getElementById('qflow').value || 0);
+  const sysOn = document.getElementById('sysOn').checked;
+
+  let kD = 0, kC = 0;
+  if (hstatD < hdD) kD = (hdD - hstatD) / (qdD * qdD);
+  if (hstatC < hdC) kC = (hdC - hstatC) / (qdC * qdC);
+  document.getElementById('rval').textContent = kD.toExponential(2);
+  document.getElementById('rcal').textContent = kC.toExponential(2);
+
+  const curveDefs =
+    ctrlSel === 'both' ? [{id:'design', name:'Design', hs:hstatD, k:kD, color:'#d68910'},
+                          {id:'cal', name:'Cal', hs:hstatC, k:kC, color:'#1e8449'}]
+    : ctrlSel === 'cal' ? [{id:'cal', name:'Cal', hs:hstatC, k:kC, color:'#1e8449'}]
+    : [{id:'design', name:'Design', hs:hstatD, k:kD, color:'#d68910'}];
+
+  const ns = nPumps === 'both' ? [1,2] : [nPumps];
+  const nMaxCfg = Math.max(...ns);
+
+  // เพดาน flow ที่ 50 Hz ต่อเส้น — slider ใช้ค่าสูงสุดของทุกเส้นที่แสดง
+  let qLimit = 0;
+  curveDefs.forEach(cv => {
+    const fLim = q => interp(q/nMaxCfg, d.q, d.h) - (cv.hs + cv.k*q*q);
+    let ql = d.q[d.q.length-1] * nMaxCfg;
+    if (fLim(ql) < 0) {
+      let a = 0, b = ql;
+      for (let i = 0; i < 60; i++){ const m = (a+b)/2; if (fLim(m) > 0) a = m; else b = m; }
+      ql = (a+b)/2;
+    }
+    cv.qLimit = ql;
+    qLimit = Math.max(qLimit, ql);
+  });
+  const qEl = document.getElementById('qflow'), qsEl = document.getElementById('qflowS');
+  qsEl.max = Math.floor(qLimit);
+  if (Qt > qLimit) { Qt = Math.floor(qLimit); qEl.value = Qt; qsEl.value = Qt; }
+
+  // runs = ทุก (จำนวนปั๊ม × เส้นควบคุม)
+  const runs = [];
+  ns.forEach(n => {
+    curveDefs.forEach(cv => {
+      const hreq = cv.hs + cv.k*Qt*Qt;
+      let s = sliderS, sol = null;
+      if (solveOn) {
+        sol = solveSpeed(d, n, Qt, hreq);
+        s = sol.ok ? Math.min(sol.s, 1.0) : 1.0;
+      }
+      const r = { n, cv, s, sol, hreq, op:null, runout:false, capped:false };
+      const Qarr = d.q.map(q => q * s * n), Harr = d.h.map(h => h * s * s);
+      const cross = () => {   // จุดตัด pump curve (ที่ speed s) กับเส้น cv
+        const f = q => interp(q, Qarr, Harr) - (cv.hs + cv.k*q*q);
+        let a = 0, b = Qarr[Qarr.length-1];
+        if (f(a) > 0 && f(b) < 0) {
+          for (let i = 0; i < 60; i++){ const m = (a+b)/2; if (f(m) > 0) a = m; else b = m; }
+          const qop = (a+b)/2, qb = qop/(n*s);
+          return { q: qop, h: cv.hs + cv.k*qop*qop, eta: interp(qb, d.q, d.eta),
+                   p2: interp(qb, d.q, d.p2) * s**3 * n,
+                   npsh: interp(qb, d.q, d.npsh) * s*s, perPump: qop / n };
+        }
+        if (f(a) > 0) r.runout = true;
+        return null;
+      };
+      if (solveOn) {
+        if (r.sol.ok) {
+          if (r.sol.s <= 1.0001) {
+            const qb = r.sol.qbase;
+            r.op = { q: Qt, h: hreq, eta: interp(qb, d.q, d.eta),
+                     p2: interp(qb, d.q, d.p2) * s**3 * n,
+                     npsh: interp(qb, d.q, d.npsh) * s*s, perPump: Qt / n };
+          } else { r.capped = true; r.op = cross(); }
+        }
+      } else if (sysOn) { r.op = cross(); }
+      runs.push(r);
+    });
+  });
+
+  const xMax = Math.ceil((d.q[d.q.length-1] * 2) / 100) * 100;
+  const yMax1 = Math.ceil(Math.max(...d.h) * 1.15 / 10) * 10;
+  const yMaxP2 = Math.ceil(Math.max(...d.p2) * 2 / d.p1ratio * 1.15 / 5) * 5;
+
+  const sysD = [], sysC = [];
+  for (let q = 0; q <= xMax; q += xMax/80) {
+    sysD.push({x:q, y: hstatD + kD*q*q});
+    sysC.push({x:q, y: hstatC + kC*q*q});
+  }
+
+  document.getElementById('meta').innerHTML =
+    `<span><b>${d.name}</b> · ${d.model}</span>` +
+    `<span>Impeller <b>${d.impeller} mm</b></span><span>Motor <b>${d.motor} kW</b> / ${d.rpm} rpm</span>` +
+    `<span>Duty/ปั๊ม <b>${d.duty.q} USGPM @ ${d.duty.h} ft</b></span>` +
+    `<span>η <b>${d.duty.eta}%</b></span><span>P2/ปั๊ม <b>${d.duty.p2} kW</b></span>` +
+    `<span>NPSHr <b>${d.duty.npsh} ft</b></span><span>BEP <b>${d.bep} USGPM</b></span>`;
+
+  // ===== readout =====
+  const many = curveDefs.length > 1;
+  let opHtml = `<div style="color:#7f8c8d">` +
+    `<span class="orn">Design: H = ${hstatD} + ${kD.toExponential(2)}·Q²</span> · ` +
+    `<span class="grn">Cal: H = ${hstatC} + ${kC.toExponential(2)}·Q²</span>` +
+    (solveOn ? ` · เป้าหมาย <b>${Qt} USGPM</b>` : '') +
+    ` · เพดาน flow ที่ 50 Hz ≈ <b>${qLimit.toFixed(0)}</b> USGPM</div>`;
+  opHtml += runs.map(r => {
+    const cls = r.n === 1 ? 'c1cfg' : 'c2cfg';
+    const tag = `<span class="cfg ${cls}">${r.n} ตัว</span>` +
+      (many ? ` <b style="color:${r.cv.color}">· ${r.cv.name}:</b>` : ':');
+    if (solveOn) {
+      if (!r.sol.ok) return `<div>${tag} <span class="warn">⚠ หา speed ไม่ได้ — ${r.sol.reason}</span></div>`;
+      const reqHz = r.sol.s * 50;
+      if (r.capped) {
+        if (!r.op) return `<div>${tag} <span class="warn">⚠ ต้องการ ${reqHz.toFixed(1)} Hz (เกิน 50) และที่ 50 Hz จุดตัดเลยปลาย curve — เสี่ยง runout</span></div>`;
+        return `<div>${tag} <span class="warn">ต้องการ ${reqHz.toFixed(1)} Hz — เกินลิมิต, วิ่งจริง <b>50.0 Hz</b></span> → ` +
+          `<b>${r.op.q.toFixed(0)}</b> USGPM @ <b>${r.op.h.toFixed(1)}</b> ft <span class="warn">(ขาด ${(Qt-r.op.q).toFixed(0)})</span> · ` +
+          `η ${r.op.eta.toFixed(1)}% · P2 <b>${r.op.p2.toFixed(1)}</b> · P1 ≈ <b>${(r.op.p2/d.p1ratio).toFixed(1)}</b> kW · NPSHr ${r.op.npsh.toFixed(1)} ft</div>`;
+      }
+      const warns = [];
+      if (r.sol.beyond) warns.push('เกินช่วงปลาย curve');
+      if (r.sol.qbase < d.minFlow) warns.push(`ต่ำกว่า min. flow (${d.minFlow})`);
+      return `<div>${tag} <b>${(r.s*50).toFixed(2)} Hz</b> (${(r.s*100).toFixed(1)}% · ${(d.rpm*r.s).toFixed(0)} rpm) → ` +
+        `<b>${Qt.toFixed(0)}</b> USGPM @ <b>${r.hreq.toFixed(2)}</b> ft · ` +
+        `ต่อปั๊ม ${(Qt/r.n).toFixed(0)} (${(r.sol.qbase/d.bep*100).toFixed(0)}% BEP) · ` +
+        `η ${r.op.eta.toFixed(1)}% · P2 <b>${r.op.p2.toFixed(1)}</b> · P1 ≈ <b>${(r.op.p2/d.p1ratio).toFixed(1)}</b> kW · NPSHr ${r.op.npsh.toFixed(1)} ft` +
+        (warns.length ? ` <span class="warn">⚠ ${warns.join(' · ')}</span>` : '') + `</div>`;
+    }
+    if (!sysOn) return '';
+    if (!r.op) return `<div>${tag} <span class="warn">${r.runout ? '⚠ จุดตัดเลยปลาย curve — เสี่ยง runout' : 'ไม่พบจุดตัด'}</span></div>`;
+    return `<div>${tag} <b>${r.op.q.toFixed(0)}</b> USGPM @ <b>${r.op.h.toFixed(1)}</b> ft · ` +
+      `ต่อปั๊ม ${r.op.perPump.toFixed(0)} (${(r.op.perPump/(d.bep*r.s)*100).toFixed(0)}% BEP) · ` +
+      `η ${r.op.eta.toFixed(1)}% · P2 <b>${r.op.p2.toFixed(1)}</b> · P1 ≈ <b>${(r.op.p2/d.p1ratio).toFixed(1)}</b> kW · NPSHr ${r.op.npsh.toFixed(1)} ft · ${(r.s*50).toFixed(1)} Hz</div>`;
+  }).join('');
+
+  // ส่วนต่าง Design vs Cal ต่อจำนวนปั๊ม
+  if (many) {
+    ns.forEach(n => {
+      const rD = runs.find(r => r.n === n && r.cv.id === 'design');
+      const rC = runs.find(r => r.n === n && r.cv.id === 'cal');
+      if (rD && rC && rD.op && rC.op) {
+        const dHz = (rD.s - rC.s) * 50;
+        const dP1 = (rD.op.p2 - rC.op.p2) / d.p1ratio;
+        opHtml += `<div class="dlt">Δ ${n} ตัว: Cal ${dHz >= 0 ? 'ต่ำกว่า' : 'สูงกว่า'} Design <b>${Math.abs(dHz).toFixed(2)} Hz</b> · P1 ${dP1 >= 0 ? 'ประหยัด' : 'เพิ่ม'} <b>${Math.abs(dP1).toFixed(1)} kW</b>${rD.op.p2 > 0 ? ' (' + Math.abs(dP1/(rD.op.p2/d.p1ratio)*100).toFixed(1) + '%)' : ''}</div> `;
+      }
+    });
+  }
+  document.getElementById('op').innerHTML = opHtml;
+
+  // ===== charts =====
+  const ds1 = [], ds2 = [];
+  const seenCurve = {}, seenRef = {};
+  runs.forEach(r => {
+    const key = r.n + '_' + r.s.toFixed(4);
+    if (seenCurve[key]) return;
+    seenCurve[key] = true;
+    if (r.s < 0.999 && !seenRef[r.n]) {
+      seenRef[r.n] = true;
+      ds1.push({ label:`H–Q ${r.n} ตัว @50 Hz (อ้างอิง)`,
+        data: d.q.map((q,i)=>({x:q*r.n, y:d.h[i]})),
+        borderColor: COLORS[r.n]+'55', backgroundColor: COLORS[r.n]+'55',
+        showLine:true, borderWidth:1.5, pointRadius:0, tension:.3, yAxisID:'y', borderDash:[4,3] });
+      ds2.push({ label:`P2 ${r.n} ตัว @50 Hz (อ้างอิง)`,
+        data: d.q.map((q,i)=>({x:q*r.n, y:d.p2[i]*r.n})),
+        borderColor: COLORS[r.n]+'55', backgroundColor: COLORS[r.n]+'55',
+        showLine:true, borderWidth:1.5, pointRadius:0, tension:.3, yAxisID:'y', borderDash:[4,3] });
+    }
+    const cvTag = (many && solveOn) ? ` · ${r.cv.name}` : '';
+    const Qarr = d.q.map(q => q * r.s * r.n);
+    ds1.push({ label:`H–Q ${r.n} ตัว (${(r.s*50).toFixed(1)} Hz${cvTag})`,
+      data: Qarr.map((q,i)=>({x:q, y:d.h[i]*r.s*r.s})),
+      borderColor: COLORS[r.n], backgroundColor: COLORS[r.n],
+      showLine:true, borderWidth:2.5, pointRadius:0, tension:.3, yAxisID:'y',
+      borderDash: (many && solveOn && r.cv.id === 'cal') ? [9,4] : (r.n === 1 && nPumps === 'both' ? [7,4] : []) });
+    ds2.push({ label:`P1 รวม ${r.n} ตัว (${(r.s*50).toFixed(1)} Hz${cvTag})`,
+      data: Qarr.map((q,i)=>({x:q, y:d.p2[i]*r.s**3*r.n/d.p1ratio})),
+      borderColor: COLORS[r.n]+'99', backgroundColor: COLORS[r.n]+'99', showLine:true, borderWidth:1.6,
+      pointRadius:0, tension:.3, yAxisID:'y',
+      borderDash: (many && solveOn && r.cv.id === 'cal') ? [9,4] : (r.n === 1 && nPumps === 'both' ? [7,4] : []) });
+    ds2.push({ label:`P2 รวม ${r.n} ตัว (${(r.s*50).toFixed(1)} Hz${cvTag})`,
+      data: Qarr.map((q,i)=>({x:q, y:d.p2[i]*r.s**3*r.n})),
+      borderColor: COLORS[r.n], backgroundColor: COLORS[r.n], showLine:true, borderWidth:2.2,
+      pointRadius:0, tension:.3, yAxisID:'y',
+      borderDash: (many && solveOn && r.cv.id === 'cal') ? [9,4] : (r.n === 1 && nPumps === 'both' ? [7,4] : []) });
+  });
+  // duty markers
+  ns.forEach(n => {
+    ds1.push({ label:`Duty ${n} ตัว`, data:[{x: d.duty.q * n, y: d.duty.h}],
+      borderColor: DUTYCOLORS[n], backgroundColor: DUTYCOLORS[n],
+      pointStyle:'circle', pointRadius:6, pointHoverRadius:7, showLine:false, yAxisID:'y' });
+  });
+  // control curves
+  if (sysOn || solveOn) {
+    const dAct = ctrlSel !== 'cal';
+    const cAct = ctrlSel !== 'design';
+    ds1.push({ label:'Design Control Curve', data:sysD, borderColor:'#d68910',
+      backgroundColor:'#d68910', showLine:true, borderWidth: dAct?2.4:1.4,
+      pointRadius:0, tension:.2, yAxisID:'y', borderDash: dAct?[]:[6,4] });
+    ds1.push({ label:'Design point', data:[{x:qdD, y:hdD}], borderColor:'#d68910',
+      backgroundColor:'#ffffff', pointStyle:'triangle', pointRadius:7, pointBorderWidth:2.5,
+      showLine:false, yAxisID:'y' });
+    ds1.push({ label:'Cal Control Curve', data:sysC, borderColor:'#1e8449',
+      backgroundColor:'#1e8449', showLine:true, borderWidth: cAct?2.4:1.4,
+      pointRadius:0, tension:.2, yAxisID:'y', borderDash: cAct?[]:[6,4] });
+    ds1.push({ label:'Cal point', data:[{x:qdC, y:hdC}], borderColor:'#1e8449',
+      backgroundColor:'#ffffff', pointStyle:'triangle', pointRadius:7, pointBorderWidth:2.5,
+      showLine:false, yAxisID:'y' });
+  }
+  // operating points + guides
+  let opLabeled = false;
+  runs.forEach(r => { if (r.op) {
+    const col = many ? r.cv.color : '#d81b60';   // สีสดให้จุดตัดเด่นชัด
+    ds1.push({ label: opLabeled ? '_op' : 'จุดตัด (จุดทำงาน)',
+      data:[{x:r.op.q, y:r.op.h}], borderColor:'#ffffff', backgroundColor:col,
+      pointStyle:'rectRot', pointRadius:9, pointHoverRadius:11, pointBorderWidth:2,
+      showLine:false, yAxisID:'y' });
+    opLabeled = true;
+    ds1.push({ label:'_guide', data:[{x:0,y:r.op.h},{x:r.op.q,y:r.op.h},{x:r.op.q,y:0}],
+      borderColor:col, backgroundColor:col, showLine:true, borderWidth:1.4,
+      borderDash:[5,5], pointRadius:0, tension:0, yAxisID:'y' });
+    ds2.push({ label:'_opP1', data:[{x:r.op.q, y:r.op.p2/d.p1ratio}], borderColor:'#ffffff',
+      backgroundColor:col, pointStyle:'circle', pointRadius:6, pointBorderWidth:1.5, showLine:false, yAxisID:'y' });
+    ds2.push({ label:'_opP2', data:[{x:r.op.q, y:r.op.p2}], borderColor:'#ffffff',
+      backgroundColor:col, pointStyle:'circle', pointRadius:6, pointBorderWidth:1.5, showLine:false, yAxisID:'y' });
+    ds2.push({ label:'_guide', data:[{x:0,y:r.op.p2},{x:r.op.q,y:r.op.p2},{x:r.op.q,y:0}],
+      borderColor:col, backgroundColor:col, showLine:true, borderWidth:1.3,
+      borderDash:[5,5], pointRadius:0, tension:0, yAxisID:'y' });
+  }});
+
+  const common = {
+    responsive:true, maintainAspectRatio:false, animation:false,
+    interaction:{ mode:'nearest', axis:'x', intersect:false },
+    plugins:{ legend:{ labels:{ boxWidth:18, font:{size:12}, filter: it => !it.text.startsWith('_') } },
+      tooltip:{ callbacks:{ title: items => items.length ? (+items[0].parsed.x).toFixed(0) + ' USGPM' : '' } } },
+  };
+
+  if (chart1) chart1.destroy();
+  chart1 = new Chart(document.getElementById('c1'), { type:'scatter',
+    data:{ datasets: ds1 },
+    options:{ ...common,
+      scales:{
+        x:{ type:'linear', min:0, max:xMax, title:{display:true,text:'Flow [US GPM]'} },
+        y:{ min:0, max:yMax1, title:{display:true,text:'Head [ft]'} }
+      } } });
+
+  if (chart2) chart2.destroy();
+  chart2 = new Chart(document.getElementById('c2'), { type:'scatter',
+    data:{ datasets: ds2 },
+    options:{ ...common,
+      scales:{
+        x:{ type:'linear', min:0, max:xMax, title:{display:true,text:'Flow [US GPM]'} },
+        y:{ min:0, max:yMaxP2, title:{display:true,text:'P [kW]'} }
+      } } });
+}
+refresh();
+</script>
+</body>
+</html>
